@@ -262,8 +262,11 @@ test.describe("admin workflows", () => {
     const listed = t.includes("QA_TEST_USER_PENDING");
     ledger("Approvals", "pending registration is listed", "UI", listed ? "PASS" : "FAIL", await shot(page, "approvals-list"));
     ledger("Approvals", "card shows the role requested (ช่างเทคนิค) and phone", "UI", /ช่างเทคนิค/.test(t) && /081-000-1004/.test(t) ? "PASS" : "FAIL", "runs/" + process.env.QA_RUN + "/approvals-list.png");
-    // approve
-    await page.getByRole("button", { name: /^อนุมัติ$/ }).first().click();
+    // approve — on the QA_TEST_USER_PENDING card itself: the list also holds
+    // auth.setup's @pkru.ac.th org_admin request, and .first() used to
+    // approve whichever card came first.
+    const card = page.locator("main").locator("div").filter({ hasText: "QA_TEST_USER_PENDING" }).filter({ has: page.getByRole("button", { name: /^อนุมัติ$/ }) }).last();
+    await card.getByRole("button", { name: /^อนุมัติ$/ }).click();
     const tt = await toastText(page);
     await settle(page, 2500);
     const gone = !(await body(page)).includes("QA_TEST_USER_PENDING");
