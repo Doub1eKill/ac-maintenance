@@ -1,7 +1,8 @@
 import { promises as dns } from "node:dns";
 import {
-  isInstitutionalDomain,
+  isAutoApproveDomain,
   isWellFormed,
+  parseAutoApproveDomains,
   normaliseEmail,
   suggestDomain,
   type EmailCheck,
@@ -92,13 +93,22 @@ export async function checkEmailShape(raw: string): Promise<EmailCheck> {
     };
   }
 
-  const institutional = isInstitutionalDomain(domain);
+  const autoApprove = isAutoApproveDomain(domain, autoApproveDomains());
   return {
     status: "ok",
-    institutional,
+    autoApprove,
     verified: accepts === true,
-    message: institutional ? "อีเมลสถาบัน ใช้งานได้" : "อีเมลใช้งานได้",
+    message: autoApprove ? "อีเมลของมหาวิทยาลัย (@pkru.ac.th) ใช้งานได้" : "อีเมลใช้งานได้",
   };
+}
+
+/**
+ * The domains whose technicians are activated on registration, from
+ * AUTO_APPROVE_EMAIL_DOMAINS (see parseAutoApproveDomains). Read here, on the
+ * server, rather than in @/lib/email-check, which the form also bundles.
+ */
+export function autoApproveDomains(): string[] {
+  return parseAutoApproveDomains(process.env.AUTO_APPROVE_EMAIL_DOMAINS);
 }
 
 /**

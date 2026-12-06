@@ -97,7 +97,9 @@ export default defineConfig({
       DATABASE_URL: qaDatabaseUrl(),
       DATABASE_CA_CERT: "",
       BLOB_READ_WRITE_TOKEN: "",
-      MAIL_SUPPRESS_DOMAINS: "qa-run.ac.th,example.invalid",
+      // pkru.ac.th too: auth.setup.ts registers one auto-approved technician
+      // there, and its code must not reach a real university mailbox.
+      MAIL_SUPPRESS_DOMAINS: "qa-run.ac.th,example.invalid,pkru.ac.th",
       // Lets public/regressions.spec.ts call the cron route as Vercel would.
       // Local only; the real secret lives in the Vercel project settings.
       CRON_SECRET: "qa-cron-secret",

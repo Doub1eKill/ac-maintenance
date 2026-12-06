@@ -220,10 +220,10 @@ export function RegisterForm() {
   };
 
   if (state?.success) {
-    // An institutional address is active the moment it is registered; a
-    // public one waits for an admin. The screen has to say which, because
-    // the message underneath already does, and a heading that always read
-    // "(Pending)" contradicted it for every .ac.th sign-up.
+    // A technician on the university's own domain is active the moment it is
+    // registered; everyone else waits for an admin. The screen has to say
+    // which, because the message underneath already does, and a heading that
+    // always read "(Pending)" contradicted it for every auto-approved sign-up.
     const activeNow = state.status === "active";
     return (
       <div className="space-y-6 text-center">
@@ -253,7 +253,7 @@ export function RegisterForm() {
               สถานะบัญชี: เปิดใช้งานแล้ว (Active)
             </AlertTitle>
             <AlertDescription className="text-slate-700 text-[11px] leading-relaxed">
-              อีเมลสถาบันได้รับการอนุมัติอัตโนมัติ เข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่ตั้งไว้ได้ทันที
+              อีเมลของมหาวิทยาลัย (@pkru.ac.th) ได้รับการอนุมัติอัตโนมัติ เข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่ตั้งไว้ได้ทันที
             </AlertDescription>
           </Alert>
         ) : (
@@ -449,7 +449,7 @@ export function RegisterForm() {
               <CheckCircle2 className="h-3 w-3 shrink-0" />
               {emailCheck.message}
               <span className="text-slate-500">
-                {emailCheck.institutional && selectedRole === "technician"
+                {emailCheck.autoApprove && selectedRole === "technician"
                   ? "· เปิดใช้งานทันทีหลังลงทะเบียน"
                   : "· รอผู้ดูแลระบบอนุมัติ"}
               </span>

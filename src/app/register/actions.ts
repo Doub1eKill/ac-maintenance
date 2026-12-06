@@ -7,8 +7,8 @@ import { UserRole } from "@/generated/prisma/client";
 import { saveUpload, deleteUpload } from "@/lib/upload";
 import { avatarRejectionReason } from "@/lib/avatar";
 import { headers } from "next/headers";
-import { isInstitutionalDomain, normaliseEmail, type EmailCheck } from "@/lib/email-check";
-import { checkEmailShape, enforceMxOnRegister } from "@/lib/email-mx";
+import { initialAccountStatus, normaliseEmail, type EmailCheck } from "@/lib/email-check";
+import { autoApproveDomains, checkEmailShape, enforceMxOnRegister } from "@/lib/email-mx";
 import {
   discardCodesFor,
   sendVerificationCode,
@@ -89,7 +89,7 @@ export async function checkEmailAction(raw: unknown): Promise<EmailCheck> {
   if (overCheckLimit(ip)) {
     // Neither a refusal nor a pass: the form treats an unknown as "nothing to
     // say" and lets the submit decide.
-    return { status: "ok", institutional: false, verified: false, message: "" };
+    return { status: "ok", autoApprove: false, verified: false, message: "" };
   }
 
   const shape = await checkEmailShape(raw);
@@ -207,26 +207,18 @@ export async function registerUser(
 
     // The address must have been proven readable on this form: the token
     // verifyEmailCodeAction handed back names it and is signed. Without it
-    // the .ac.th auto-activation below would be open to any address typed
+    // the @pkru.ac.th auto-activation below would be open to any address typed
     // in, which is the hole the codes exist to close.
     if (!verifyProofToken(formData.get("emailVerificationToken"), cleanEmail)) {
       return { error: "กรุณายืนยันอีเมลด้วยรหัสที่ส่งไปให้ก่อนลงทะเบียน" };
     }
 
-    const emailDomain = cleanEmail.split("@")[1] || "";
-    const isVerifiedDomain = isInstitutionalDomain(emailDomain);
-    
-    // Enterprise Auto-Approval Rule:
-    // Institutional/university emails (.ac.th, .edu) auto-activate a
-    // technician. Public webmail (gmail/hotmail) remains pending for manual
-    // Org Admin verification.
-    //
-    // An org_admin request always waits for a person, whatever the domain.
-    // The role arrives from a hidden input the browser controls, so the
-    // domain alone used to be enough for anyone with a .ac.th address to
-    // pick "แอดมินสถาบัน" and walk straight into /admin.
-    const initialStatus =
-      role === "technician" && isVerifiedDomain ? "active" : "pending";
+    // Auto-approval: a technician whose address is on the university's own
+    // domain (AUTO_APPROVE_EMAIL_DOMAINS, default pkru.ac.th, exact match)
+    // starts active; everyone else, including other universities' .ac.th
+    // and every org_admin request, waits for a person. See
+    // initialAccountStatus in @/lib/email-check.
+    const initialStatus = initialAccountStatus(role, cleanEmail, autoApproveDomains());
 
     // Hash password with bcrypt
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -277,7 +269,7 @@ export async function registerUser(
       return {
         success: true,
         status: "active",
-        message: `ลงทะเบียนสำเร็จ! บัญชีของคุณได้รับการอนุมัติและเปิดใช้งานสิทธิ์เข้าสู่ระบบทันทีเนื่องจากเป็นอีเมลสถาบัน (${cleanEmail})`,
+        message: `ลงทะเบียนสำเร็จ! บัญชีของคุณได้รับการอนุมัติและเปิดใช้งานสิทธิ์เข้าสู่ระบบทันทีเนื่องจากเป็นอีเมลของมหาวิทยาลัย (@pkru.ac.th) (${cleanEmail})`,
       };
     }
 

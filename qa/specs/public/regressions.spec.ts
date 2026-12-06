@@ -137,9 +137,17 @@ test("email check while typing: a domain typo is suggested, a dead domain warned
   await expect(status).toContainText("ลงทะเบียนในระบบเรียบร้อยแล้ว", { timeout: 15_000 });
   ledger("Register", "an already registered address is reported and holds the button", "UI", (await submit.isDisabled()) ? "PASS" : "FAIL", await shot(page, "email-check-taken"));
 
-  // And a good institutional address says what will happen to it.
+  // Another university's address is fine to register with, but says it
+  // will wait for an admin (auto-approval is @pkru.ac.th only).
+  await email.fill("somchai.new@chula.ac.th");
+  await expect(status).toContainText("รอผู้ดูแลระบบอนุมัติ", { timeout: 15_000 });
+  const otherText = await status.innerText();
+  ledger("Register", "another university's .ac.th address is told it waits for approval", "UI", !/pkru|เปิดใช้งานทันที/.test(otherText) ? "PASS" : "FAIL", note("email-check-other-ac-th.txt", otherText));
+
+  // And the university's own address says what will happen to it.
   await email.fill("somchai.new@pkru.ac.th");
-  await expect(status).toContainText("อีเมลสถาบัน", { timeout: 15_000 });
+  await expect(status).toContainText("อีเมลของมหาวิทยาลัย (@pkru.ac.th)", { timeout: 15_000 });
+  await expect(status).toContainText("เปิดใช้งานทันทีหลังลงทะเบียน");
   // Marked as institutional — but the button stays held until the address
   // is proven with a code; what appears instead is the offer to send one.
   const offersCode = (await page.getByRole("button", { name: /ส่งรหัสยืนยัน/ }).count()) === 1;

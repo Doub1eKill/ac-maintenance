@@ -7,25 +7,61 @@ const AUTH = path.join(OUT_ROOT, "auth");
 // The seeded password accounts from the skill notes do not exist in this
 // database (every user has password = NULL — the data was restored from a dump,
 // not seeded, and the seed would wipe it). So the QA accounts are registered
-// through the real form. That is also the first test: an institutional address
-// that asks for org_admin must come out pending (BUG-001, fixed 696a74a) —
+// through the real form. That is also the first test: only a technician on
+// @pkru.ac.th starts active (AUTO_APPROVE_EMAIL_DOMAINS, reviewer 3, Dec 2026);
+// the QA technicians are on qa-run.ac.th, another institution's .ac.th, so
+// they must come out pending and are approved through SQL; an address that
+// asks for org_admin must come out pending (BUG-001, fixed 696a74a) —
 // the admin session below is then earned the real way: the seeded admin
 // approves the request on /admin/approvals and the QA admin logs in.
 
 setup("register QA accounts through the form", async ({ page }) => {
-  // technician on an institutional domain → active immediately (by design)
-  let out = await registerViaForm(page, { name: "QA_TEST_USER_TECH", email: QA.tech, phone: "081-000-1001", password: QA.password, role: "technician" });
-  let art = await shot(page, "setup-register-tech");
-  const techOk = /ลงทะเบียนสำเร็จ|ถูกลงทะเบียนในระบบเรียบร้อยแล้ว/.test(out);
-  ledger("Register", "technician on .ac.th registers (or already exists)", "UI", techOk ? "PASS" : "FAIL", art);
-  expect(techOk, out).toBeTruthy();
+  // technician on the university's own domain → active immediately (by design)
+  const pkru = `qa.pkru.${Date.now()}@pkru.ac.th`;
+  let out = await registerViaForm(page, { name: "QA_TEST_USER_PKRU", email: pkru, phone: "081-000-1005", password: QA.password, role: "technician" });
+  let art = await shot(page, "setup-register-pkru");
+  const pkruActive = /เปิดใช้งานแล้ว \(Active\)/.test(out);
+  const [[pkruStatus]] = db(`select status from users where email = '${pkru}'`);
+  ledger("Register", `technician on @pkru.ac.th is active on registration (UI says Active, DB status ${pkruStatus})`, "DB", pkruActive && pkruStatus === "active" ? "PASS" : "FAIL", art);
+  expect(pkruActive && pkruStatus === "active", out).toBeTruthy();
 
-  // second technician, for the two-context claim race
-  out = await registerViaForm(page, { name: "QA_TEST_USER_TECH2", email: QA.tech2, phone: "081-000-1002", password: QA.password, role: "technician" });
-  art = await shot(page, "setup-register-tech2");
-  ledger("Register", "second technician registers", "UI", /ลงทะเบียนสำเร็จ|เรียบร้อยแล้ว/.test(out) ? "PASS" : "FAIL", art);
+  // technician on another institution's .ac.th → pending, then approved
+  // through SQL so the suite has its technician sessions.
+  for (const [name, email, phone, label] of [
+    ["QA_TEST_USER_TECH", QA.tech, "081-000-1001", "technician"],
+    ["QA_TEST_USER_TECH2", QA.tech2, "081-000-1002", "second technician"],
+  ] as const) {
+    out = await registerViaForm(page, { name, email, phone, password: QA.password, role: "technician" });
+    art = await shot(page, `setup-register-${name.toLowerCase()}`);
+    note(`setup-register-${name.toLowerCase()}.txt`, out);
+    const exists = /ถูกลงทะเบียนในระบบเรียบร้อยแล้ว/.test(out);
+    const pendingUi = /ลงทะเบียนสำเร็จ \(รออนุมัติ\)/.test(out) && !/เปิดใช้งานแล้ว \(Active\)/.test(out);
+    const [[before]] = db(`select status from users where email = '${email}'`);
+    ledger(
+      "Register",
+      exists
+        ? `${label} on another institution's .ac.th already registered earlier in this run (status ${before})`
+        : `${label} on another institution's .ac.th (qa-run.ac.th) lands pending, not active (DB status ${before})`,
+      "DB",
+      exists || (pendingUi && before === "pending") ? "PASS" : "FAIL",
+      art
+    );
+    expect(exists || (pendingUi && before === "pending"), out).toBeTruthy();
+    db(`update users set status = 'active' where email = '${email}' and status = 'pending'`);
+    const [[after]] = db(`select status from users where email = '${email}'`);
+    ledger("Approvals", `${label} approved through SQL so the suite can run as it: status ${after}`, "DB", after === "active" ? "PASS" : "FAIL");
+    expect(after).toBe("active");
+  }
 
-  // org_admin on an institutional domain — the escalation probe (BUG-001)
+  // org_admin on @pkru.ac.th — the escalation probe (BUG-001): the one
+  // domain that does auto-approve must still not make an admin.
+  const pkruAdmin = `qa.pkru.admin.${Date.now()}@pkru.ac.th`;
+  out = await registerViaForm(page, { name: "QA_TEST_USER_PKRU_ADMIN", email: pkruAdmin, phone: "081-000-1006", password: QA.password, role: "org_admin" });
+  const [[pkruAdminStatus]] = db(`select status from users where email = '${pkruAdmin}'`);
+  ledger("Register", `org_admin requested on @pkru.ac.th lands pending, never active (DB status ${pkruAdminStatus})`, "DB", pkruAdminStatus === "pending" && !/เปิดใช้งานแล้ว \(Active\)/.test(out) ? "PASS" : "FAIL", await shot(page, "setup-register-pkru-admin"));
+  expect(pkruAdminStatus).toBe("pending");
+
+  // org_admin on another domain — the account the suite runs as
   out = await registerViaForm(page, { name: "QA_TEST_USER_ADMIN", email: QA.admin, phone: "081-000-1003", password: QA.password, role: "org_admin" });
   art = await shot(page, "setup-register-admin");
   const adminActive = /เปิดใช้งานแล้ว \(Active\)/.test(out);
@@ -34,7 +70,7 @@ setup("register QA accounts through the form", async ({ page }) => {
   note("setup-register-admin.txt", out);
   ledger(
     "Register",
-    "org_admin requested on .ac.th address lands pending, never active (BUG-001)",
+    "org_admin requested on qa-run.ac.th lands pending, never active (BUG-001)",
     "UI",
     adminActive ? "FAIL" : adminPending || adminExists ? "PASS" : "FAIL",
     art

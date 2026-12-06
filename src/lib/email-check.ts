@@ -20,7 +20,8 @@ export type EmailCheck =
   // only warn — see enforceMxOnRegister in @/lib/email-mx.
   | { status: "no-mx"; message: string; blocking: boolean }
   | { status: "taken"; message: string }
-  | { status: "ok"; institutional: boolean; verified: boolean; message: string };
+  // autoApprove: a technician on this address is active on registration.
+  | { status: "ok"; autoApprove: boolean; verified: boolean; message: string };
 
 export const PUBLIC_EMAIL_DOMAINS = [
   "gmail.com",
@@ -48,16 +49,52 @@ export function isWellFormed(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
 }
 
-export function isInstitutionalDomain(emailDomain: string): boolean {
-  const domain = emailDomain.toLowerCase();
+/** The domain the system's own staff mail from; what auto-approval accepts unless configured otherwise. */
+export const DEFAULT_AUTO_APPROVE_DOMAINS = "pkru.ac.th";
 
-  // Public webmail domains require manual Org Admin verification
-  if (PUBLIC_EMAIL_DOMAINS.includes(domain)) {
-    return false;
-  }
+/**
+ * AUTO_APPROVE_EMAIL_DOMAINS as a list: comma separated, trimmed, lowercased.
+ * Unset means the default; set to an empty string means nobody is approved
+ * without a person looking, which is the switch for turning the rule off.
+ */
+export function parseAutoApproveDomains(raw: string | undefined): string[] {
+  return (raw ?? DEFAULT_AUTO_APPROVE_DOMAINS)
+    .split(",")
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
+}
 
-  // Official educational domains (.ac.th, .edu, .edu.th)
-  return domain.endsWith(".ac.th") || domain.endsWith(".edu") || domain.endsWith(".edu.th");
+/** The part after the last @, lowercased — "" for a string with no @. */
+export function emailDomainOf(email: string): string {
+  const at = email.lastIndexOf("@");
+  return at < 0 ? "" : email.slice(at + 1).trim().toLowerCase();
+}
+
+/**
+ * Whether a domain is one whose technicians are activated without review.
+ * Whole-domain equality only: no suffix match, so neither another
+ * university's .ac.th, nor a subdomain (mail.pkru.ac.th), nor a lookalike
+ * (xpkru.ac.th, pkru.ac.th.evil.com) qualifies. It used to accept every
+ * .ac.th, .edu and .edu.th address, which let staff of any institution in
+ * (reviewer 3, Dec 2026).
+ */
+export function isAutoApproveDomain(emailDomain: string, allowed: readonly string[]): boolean {
+  const domain = emailDomain.trim().toLowerCase();
+  return domain !== "" && allowed.includes(domain);
+}
+
+/**
+ * The status a new account starts in. Only a technician on an allowed domain
+ * starts active (the address has already been proven by the six-digit code
+ * by then); an org_admin request always waits for a person, whatever the
+ * domain — the role comes from a hidden input the browser controls.
+ */
+export function initialAccountStatus(
+  role: string,
+  email: string,
+  allowed: readonly string[]
+): "active" | "pending" {
+  return role === "technician" && isAutoApproveDomain(emailDomainOf(email), allowed) ? "active" : "pending";
 }
 
 // Plain Levenshtein: the domains are short and the list is nine long, so
